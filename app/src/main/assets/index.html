@@ -52,7 +52,8 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px}
 </div>
 
 <style>
-#coins{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#coins,#rain{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#rain{z-index:30;display:none}
 #v-home .wrap{position:relative;z-index:1}
 .hero{background:linear-gradient(160deg,var(--em),#0a5a42);color:#fff;border-radius:20px;padding:18px;margin-top:6px;border:0}
 .hero .mute{color:#cfe9de}
@@ -66,6 +67,7 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px}
 .meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;background:var(--gold2)}
 </style>
 <canvas id="coins" aria-hidden="true"></canvas>
+<canvas id="rain" aria-hidden="true"></canvas>
 <section id="v-home" class="view on"><div class="wrap">
  <div class="topbar"><h3 id="greet">SB – Into Billionaire</h3>
   <div class="row"><button class="ic" id="muteBtn" aria-label="Sound on or off"></button><button class="ic" id="setBtn" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
@@ -209,7 +211,7 @@ const fd=s=>{const d=pd(s);return d?d.toLocaleDateString('en-GB',{day:'numeric',
 const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)};
 
 /* ---------- data ---------- */
-const blank=()=>({v:1,settings:{sound:true,anim:true,sms:false,auto:true,lead:3,smsSince:0,setup:false,mortRate:4.5,mortYears:25},
+const blank=()=>({v:1,settings:{sound:true,anim:true,rain:true,sms:false,auto:true,lead:3,smsSince:0,setup:false,mortRate:4.5,mortYears:25},
  accounts:[{id:'a1',label:'Main bank account',type:'bank',open:0},{id:'a2',label:'Cash',type:'cash',open:0}],
  txns:[],rules:{incExp:0,incMin:0,incDay:1,living:0},expected:[],cards:[],plans:[],loans:[],
  props:[{id:'p1',name:'Deyaar',dev:'Deyaar',unit:'1-bedroom apartment',own:100,price:0,paid:0,contract:'',expected:'',rentA:0,rentM:0,basis:'annual',notes:'Fill in from the purchase agreement.'},
@@ -286,10 +288,10 @@ function submitPin(){
 }
 function unlocked(){
  if(!D){const raw=N.load();try{D=raw?JSON.parse(raw):null}catch(e){D=null}if(!D){D=blank();save()}}
- $('lock').classList.add('off');$('lockMsg').textContent='';renderAll();startCoins();
+ $('lock').classList.add('off');$('lockMsg').textContent='';if(D.settings.rain===undefined)D.settings.rain=true;renderAll();startCoins();scheduleRain(true);
  if(!D.settings.setup)setupWizard();else SB.shared();
 }
-window.SB={lock(){if(mode==='change'&&D)return;D=null;pin='';mode='enter';closeModal();$('lock').classList.remove('off');lockUI();try{N.lock()}catch(e){}},
+window.SB={lock(){if(mode==='change'&&D)return;clearTimeout(rainTimer);D=null;pin='';mode='enter';closeModal();$('lock').classList.remove('off');lockUI();try{N.lock()}catch(e){}},
  back(){if($('modal').classList.contains('on')){closeModal();return true}if(!$('v-home').classList.contains('on')){show('home');return true}return false},
  shared(){let t='';try{t=N.takeShared()}catch(e){}if(t&&D){show('money');ingest([{sender:'Shared SMS',body:t,date:Date.now()}])}}};
 
@@ -368,7 +370,7 @@ function txForm(t,dir){const d=t?t.dir:dir;
   {k:'method',label:'Payment method',type:'select',opts:METHODS},
   {k:'rec',label:'Repeats every month',type:'check'},{k:'notes',label:'Notes'}],
   t||{date:today(),cat:d==='in'?'Income':'Living / family',acc:D.accounts[0]?.id,method:d==='in'?'Bank transfer':'Debit card'},
-  o=>{if(!o.amt)return;if(t){Object.assign(t,o);audit('Edited transaction '+aed(o.amt))}else{D.txns.push({id:uid(),dir:d,src:'manual',created:Date.now(),...o});audit(`Added ${d==='in'?'income':'expense'} ${aed(o.amt)}`)}},
+  o=>{if(!o.amt)return;if(t){Object.assign(t,o);audit('Edited transaction '+aed(o.amt))}else{D.txns.push({id:uid(),dir:d,src:'manual',created:Date.now(),...o});audit(`Added ${d==='in'?'income':'expense'} ${aed(o.amt)}`);if(d==='in')setTimeout(()=>moneyRain(true),400)}},
   {del:t?()=>{D.txns=D.txns.filter(x=>x!==t);audit('Deleted transaction '+aed(t.amt))}:null,check:o=>o.amt>0?'':'Enter an amount'});
 }
 $('addIn').onclick=()=>txForm(null,'in');$('addOut').onclick=()=>txForm(null,'out');
@@ -545,7 +547,7 @@ const fro=new ResizeObserver(drawFc);fro.observe(fcSvg);
 /* ---------- SETTINGS ---------- */
 function renderSettings(){const s=D.settings;
  const sw=(k,l,d)=>`<div class="li"><div>${l}<div class="mute">${d}</div></div><button class="sw ${s[k]?'on':''}" data-sw="${k}" aria-pressed="${!!s[k]}" aria-label="${l}"></button></div>`;
- $('setList').innerHTML=sw('anim','Falling coins','Gold coin animation on Home')+sw('sound','Coin sound','A soft click now and then')+sw('auto','Auto-add clear SMS','High-confidence transactions are added; the rest wait for review')+
+ $('setList').innerHTML=sw('anim','Falling coins','Gold coin animation on Home')+sw('rain','Money rain','Now and then, coins and notes fall over the screen for a few seconds')+sw('sound','Coin sound','A soft click now and then')+sw('auto','Auto-add clear SMS','High-confidence transactions are added; the rest wait for review')+
   `<div class="li"><div>Remind me before due dates<div class="mute">Days before each payment</div></div><select id="leadSel" style="width:auto">${[1,2,3,5,7].map(n=>`<option ${s.lead==n?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="li"><div>Mortgage scenario<div class="mute">Rate % and years, used only if you pick "Mortgage"</div></div><div class="row" style="flex-wrap:nowrap"><input id="mR" type="number" step="any" value="${s.mortRate}" style="width:72px"><input id="mY" type="number" value="${s.mortYears}" style="width:64px"></div></div>
   <div class="li"><div>Name on Home</div><input id="nmIn" value="${esc(s.name||'SB')}" style="width:120px"></div>
@@ -585,6 +587,31 @@ document.addEventListener('pointerdown',()=>{if(!actx){try{actx=new (window.Audi
 addEventListener('resize',()=>{if(coinsOn())startCoins()});
 function renderMute(){$('muteBtn').innerHTML=`<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/>${D&&D.settings.sound?'<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>':'<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`}
 $('muteBtn').onclick=()=>{D.settings.sound=!D.settings.sound;save();renderMute();toast(D.settings.sound?'Coin sound on':'Coin sound off')};
+
+
+/* ---------- money rain: now and then coins and notes fall OVER the screen for a few seconds ---------- */
+const rv=$('rain'),rx=rv.getContext('2d');let rainRaf=0,rainT=0;
+function moneyRain(force){
+ if(!D||!D.settings.anim||!D.settings.rain||reduce.matches||rainRaf)return;
+ if(!force&&!$('v-home').classList.contains('on'))return;
+ const dpr=devicePixelRatio||1,W=innerWidth,H=innerHeight;rv.width=W*dpr;rv.height=H*dpr;rx.setTransform(dpr,0,0,dpr,0,0);rv.style.display='block';
+ const items=Array.from({length:Math.round(Math.min(46,W/9))},(_,i)=>{const note=Math.random()<.35,r=note?0:12+Math.random()*14;
+  return{note,x:Math.random()*W,y:-40-Math.random()*H*.9,r,w:58+Math.random()*20,v:(note?150:260)+Math.random()*180,a:Math.random()*6,s:(note?1.2:2)+Math.random()*3,sway:Math.random()*6,drift:(Math.random()-.5)*40}});
+ let t0=performance.now(),start=t0;lastClick=0;click();
+ const step=t=>{const dt=Math.min(50,t-t0)/1000;t0=t;rx.clearRect(0,0,W,H);let alive=0;
+  for(const c of items){c.y+=c.v*dt;c.a+=c.s*dt;c.x+=c.drift*dt+(c.note?Math.sin(c.a*1.3)*30*dt:0);if(c.y<H+60){alive++;c.note?drawNote(c):drawRainCoin(c)}}
+  const fade=Math.min(1,(t-start)/300);rv.style.opacity=fade;
+  if(alive&&t-start<6000)rainRaf=requestAnimationFrame(step);else{rainRaf=0;rx.clearRect(0,0,W,H);rv.style.display='none'}};
+ rainRaf=requestAnimationFrame(step);
+}
+function drawRainCoin(c){const w=Math.abs(Math.cos(c.a))*c.r+2;rx.save();rx.translate(c.x,c.y);rx.globalAlpha=.92;
+ const g=rx.createLinearGradient(-w,-c.r,w,c.r);g.addColorStop(0,'#fff4c2');g.addColorStop(.45,'#f2c14e');g.addColorStop(1,'#a87400');
+ rx.fillStyle=g;rx.beginPath();rx.ellipse(0,0,w,c.r,0,0,7);rx.fill();rx.strokeStyle='#8a6200';rx.lineWidth=1.4;rx.beginPath();rx.ellipse(0,0,Math.max(.5,w*.7),c.r*.7,0,0,7);rx.stroke();rx.restore()}
+function drawNote(c){const w=c.w,h=w*.48;rx.save();rx.translate(c.x,c.y);rx.rotate(Math.sin(c.a)*.6);rx.scale(1,.55+.45*Math.abs(Math.cos(c.a*.8)));rx.globalAlpha=.95;
+ rx.fillStyle='#2f8f5b';rx.fillRect(-w/2,-h/2,w,h);rx.strokeStyle='#bfe8cf';rx.lineWidth=2;rx.strokeRect(-w/2+3,-h/2+3,w-6,h-6);
+ rx.fillStyle='#d9f2e3';rx.beginPath();rx.ellipse(0,0,h*.32,h*.32,0,0,7);rx.fill();rx.fillStyle='#1d6b41';rx.font=`700 ${Math.round(h*.3)}px system-ui`;rx.textAlign='center';rx.textBaseline='middle';rx.fillText('SB',0,1);rx.restore()}
+let rainTimer=0;
+function scheduleRain(first){clearTimeout(rainTimer);rainTimer=setTimeout(()=>{moneyRain(false);scheduleRain(false)},first?4000:(35+Math.random()*50)*1000)}
 
 /* ---------- nav ---------- */
 function show(v){document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));scrollTo(0,0);startCoins();if(v==='plan')drawFc();if(v==='set')renderSettings()}
