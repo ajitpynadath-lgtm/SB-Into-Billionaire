@@ -93,8 +93,8 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px}
  <h1>Money</h1>
  <div class="row" style="margin-top:10px"><button class="pri grow" id="addIn">+ Income</button><button class="pri grow" id="addOut">+ Expense</button></div>
  <div class="card"><div class="row" style="justify-content:space-between"><h3>Monthly plan</h3><button class="sm" id="editRules">Edit</button></div><div id="rulesBox"></div></div>
- <div class="card"><div class="row" style="justify-content:space-between"><h3>SMS review <span id="smsCount" class="pill"></span></h3><div class="row"><button class="sm" id="smsImport">Import SMS</button><button class="sm" id="smsPaste">Paste SMS</button></div></div>
-  <p class="mute" style="margin:6px 0 0">Bank SMS are read only on this phone, only after you turn it on. Clear transactions are added automatically; anything unclear or suspicious waits here for you.</p>
+ <div class="card"><div class="row" style="justify-content:space-between"><h3>SMS review <span id="smsCount" class="pill"></span></h3><div class="row"><button class="sm" id="smsImport">Share SMS</button><button class="sm" id="smsPaste">Paste SMS</button></div></div>
+  <p class="mute" style="margin:6px 0 0">Share a bank SMS from your Messages app into SB, or paste it. Clear transactions are added automatically; anything unclear or suspicious waits here for you.</p>
   <div id="smsList"></div></div>
  <div class="card"><div class="row" style="justify-content:space-between"><h3>Expected inflows</h3><button class="sm" id="addExp">+ Add</button></div>
   <p class="mute" style="margin:4px 0 0">Money you expect but don't have yet: company share, partner cash, collections. Kept separate from your cash.</p><div id="expList"></div></div>
@@ -191,7 +191,7 @@ const N=window.SBN||(()=>{let un=false;const g=k=>{try{return localStorage.getIt
  return{preview:true,hasPin:()=>!!g('sbp.pin'),setPin:p=>{if(g('sbp.pin')&&!un)return false;s('sbp.pin',h(p));un=true;return true},
   verifyPin:p=>{un=g('sbp.pin')===h(p);return JSON.stringify({ok:un,wait:0})},lock:()=>{un=false},
   load:()=>un?(g('sbp.data')||''):'',save:j=>{if(!un)return false;s('sbp.data',j);return true},schedule:()=>{},
-  hasSms:()=>false,requestSms:()=>{},readSms:()=>'[]',requestNotif:()=>{},
+  takeShared:()=>'',requestNotif:()=>{},
   exportEnc:(p,j)=>btoa(unescape(encodeURIComponent(j))),importEnc:(t,p)=>{try{return decodeURIComponent(escape(atob(t)))}catch(e){return ''}},copy:t=>{try{navigator.clipboard.writeText(t)}catch(e){}}}})();
 
 const $=id=>document.getElementById(id);
@@ -287,11 +287,11 @@ function submitPin(){
 function unlocked(){
  if(!D){const raw=N.load();try{D=raw?JSON.parse(raw):null}catch(e){D=null}if(!D){D=blank();save()}}
  $('lock').classList.add('off');$('lockMsg').textContent='';renderAll();startCoins();
- if(!D.settings.setup)setupWizard();
+ if(!D.settings.setup)setupWizard();else SB.shared();
 }
 window.SB={lock(){if(mode==='change'&&D)return;D=null;pin='';mode='enter';closeModal();$('lock').classList.remove('off');lockUI();try{N.lock()}catch(e){}},
  back(){if($('modal').classList.contains('on')){closeModal();return true}if(!$('v-home').classList.contains('on')){show('home');return true}return false},
- onPerm(kind,ok){if(kind==='sms'){D.settings.sms=!!ok;save();renderSettings();if(ok)importSms();else toast('SMS permission not given. You can still paste SMS text.')}}};
+ shared(){let t='';try{t=N.takeShared()}catch(e){}if(t&&D){show('money');ingest([{sender:'Shared SMS',body:t,date:Date.now()}])}}};
 
 /* ---------- generic form sheet ---------- */
 let onSave=null;
@@ -445,11 +445,7 @@ $('smsList').addEventListener('click',e=>{const a=e.target.dataset.sa,r=e.target
  if(r){const s=D.sms.find(x=>x.id===r);s.status='rejected';audit('Ignored SMS from '+s.sender);save();renderMoney()}
  if(u){const s=D.sms.find(x=>x.id===u);D.txns=D.txns.filter(t=>t.id!==s.txn);s.status='review';s.flag='undone';audit(`Undid auto-added SMS ${aed2(s.amt)}`);save();renderAll()}});
 function importSms(){
- if(N.preview){toast('SMS import works in the Android app. Use Paste SMS here.');return}
- if(!N.hasSms()){$('sheet').innerHTML=`<h2 style="margin-top:0">Read bank SMS?</h2><p>SB reads your SMS inbox on this phone to find bank and card transactions. Messages never leave the phone. OTPs and promotions are skipped, and anything unclear waits for your review.</p><p class="mute">Android will ask for permission. You can turn it off anytime in Settings.</p><div class="row"><button class="pri grow" id="smsOk">Allow</button><button class="grow" id="smsNo">Not now</button></div>`;$('modal').classList.add('on');$('smsOk').onclick=()=>{closeModal();N.requestSms()};$('smsNo').onclick=closeModal;return}
- const since=D.settings.smsSince||Date.now()-30*864e5;let list=[];try{list=JSON.parse(N.readSms(String(since)))}catch(e){}
- D.settings.smsSince=Date.now();ingest(list);
-}
+ $('sheet').innerHTML=`<h2 style="margin-top:0">Add a bank SMS</h2><ol style="padding-left:20px;line-height:1.7"><li>Open your <b>Messages</b> app and press and hold a bank SMS.</li><li>Tap <b>Share</b> (or ⋮ → Share).</li><li>Choose <b>SB – Into Billionaire</b> and enter your PIN.</li></ol><p class="mute">SB reads only the message you share. Clear transactions are added; anything unclear or suspicious waits for review. For several messages at once, copy them and use <b>Paste SMS</b>.</p><p class="mute">Why not read SMS automatically? Android's Play Protect blocks apps installed outside the Play Store that ask to read SMS, to stop scam apps stealing OTPs.</p><button class="pri" id="smsOk" style="width:100%">Got it</button>`;$('modal').classList.add('on');$('smsOk').onclick=closeModal}
 $('smsImport').onclick=importSms;
 $('smsPaste').onclick=()=>form('Paste SMS',[{k:'sender',label:'Sender (bank name)',ph:'e.g. your bank'},{k:'text',label:'SMS text: separate messages with an empty line',type:'textarea',rows:6}],{},o=>{const parts=o.text.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean);let t=Date.now();ingest(parts.map(p=>({sender:o.sender||'Pasted',body:p,date:t++})))},{ok:'Read messages'});
 
@@ -549,14 +545,14 @@ const fro=new ResizeObserver(drawFc);fro.observe(fcSvg);
 /* ---------- SETTINGS ---------- */
 function renderSettings(){const s=D.settings;
  const sw=(k,l,d)=>`<div class="li"><div>${l}<div class="mute">${d}</div></div><button class="sw ${s[k]?'on':''}" data-sw="${k}" aria-pressed="${!!s[k]}" aria-label="${l}"></button></div>`;
- $('setList').innerHTML=sw('anim','Falling coins','Gold coin animation on Home')+sw('sound','Coin sound','A soft click now and then')+sw('sms','Read bank SMS','Only on this phone, only bank-style messages')+sw('auto','Auto-add clear SMS','High-confidence transactions are added; the rest wait for review')+
+ $('setList').innerHTML=sw('anim','Falling coins','Gold coin animation on Home')+sw('sound','Coin sound','A soft click now and then')+sw('auto','Auto-add clear SMS','High-confidence transactions are added; the rest wait for review')+
   `<div class="li"><div>Remind me before due dates<div class="mute">Days before each payment</div></div><select id="leadSel" style="width:auto">${[1,2,3,5,7].map(n=>`<option ${s.lead==n?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="li"><div>Mortgage scenario<div class="mute">Rate % and years, used only if you pick "Mortgage"</div></div><div class="row" style="flex-wrap:nowrap"><input id="mR" type="number" step="any" value="${s.mortRate}" style="width:72px"><input id="mY" type="number" value="${s.mortYears}" style="width:64px"></div></div>
   <div class="li"><div>Name on Home</div><input id="nmIn" value="${esc(s.name||'SB')}" style="width:120px"></div>
   <div class="li"><div>Notifications<div class="mute">Allow Android to show payment reminders</div></div><button class="sm" id="notifBtn">Allow</button></div>`;
  $('auditList').innerHTML=D.audit.slice(0,30).map(a=>`<div>${esc(a.at)} · ${esc(a.m)}</div>`).join('')||'Nothing yet.';
 }
-$('setList').addEventListener('click',e=>{const k=e.target.dataset.sw;if(k){if(k==='sms'&&!D.settings.sms){importSms();return}D.settings[k]=!D.settings[k];save();renderSettings();renderMute();coinsOn()}if(e.target.id==='notifBtn')N.requestNotif()});
+$('setList').addEventListener('click',e=>{const k=e.target.dataset.sw;if(k){D.settings[k]=!D.settings[k];save();renderSettings();renderMute();coinsOn()}if(e.target.id==='notifBtn')N.requestNotif()});
 $('setList').addEventListener('change',e=>{const s=D.settings;if(e.target.id==='leadSel')s.lead=+e.target.value;if(e.target.id==='mR')s.mortRate=parseFloat(e.target.value)||0;if(e.target.id==='mY')s.mortYears=parseInt(e.target.value)||25;if(e.target.id==='nmIn')s.name=e.target.value.trim()||'SB';save();renderAll()});
 $('setBtn').onclick=()=>show('set');$('setBack').onclick=()=>show('home');
 $('chPin').onclick=()=>{mode='change';pin='';$('lock').classList.remove('off');lockUI();$('lockMsg').textContent=''};

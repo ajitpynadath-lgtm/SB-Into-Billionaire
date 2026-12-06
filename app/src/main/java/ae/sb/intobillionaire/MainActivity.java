@@ -5,10 +5,9 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -18,11 +17,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
-    private static final int REQ_SMS = 11, REQ_NOTIF = 12;
+    private static final int REQ_NOTIF = 12;
+    private String sharedText = null;
     private WebView web;
     private Vault vault;
 
@@ -33,6 +32,7 @@ public class MainActivity extends Activity {
         // Hide app contents in the recent-apps screen and block screenshots of financial data.
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         vault = new Vault(this);
+        takeShare(getIntent());
         Reminders.ensureChannel(this);
 
         web = new WebView(this);
@@ -55,6 +55,21 @@ public class MainActivity extends Activity {
     }
 
     private boolean started = false;
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeShare(intent);
+        if (vault.isUnlocked()) web.evaluateJavascript("window.SB&&SB.shared()", null);
+    }
+
+    /** Text shared from another app (e.g. a bank SMS from Messages). Kept in memory only. */
+    private void takeShare(Intent i) {
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction()) && "text/plain".equals(i.getType())) {
+            String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (t != null && !t.trim().isEmpty()) sharedText = t.length() > 4000 ? t.substring(0, 4000) : t;
+        }
+    }
 
     /** Lock whenever the app leaves the screen (home button, switching apps, screen off). */
     @Override
@@ -79,11 +94,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         vault.allowUnlockOnce(); // permission dialog closed
-        if (requestCode == REQ_SMS) {
-            web.evaluateJavascript("window.SB&&SB.onPerm('sms'," + ok + ")", null);
-        }
     }
 
     private void js(final String code) {
@@ -115,17 +126,6 @@ public class MainActivity extends Activity {
             if (vault.isUnlocked()) Reminders.scheduleAll(MainActivity.this, json);
         }
 
-        @JavascriptInterface public boolean hasSms() {
-            return checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
-        }
-
-        @JavascriptInterface public void requestSms() {
-            runOnUiThread(() -> {
-                vault.keepUnlockedDuringDialog();
-                requestPermissions(new String[]{Manifest.permission.READ_SMS}, REQ_SMS);
-            });
-        }
-
         @JavascriptInterface public void requestNotif() {
             if (Build.VERSION.SDK_INT >= 33) {
                 runOnUiThread(() -> {
@@ -135,32 +135,12 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** Reads up to 300 inbox SMS newer than sinceMs. Processed locally; nothing leaves the phone. */
-        @JavascriptInterface public String readSms(String sinceMs) {
-            JSONArray out = new JSONArray();
-            if (!vault.isUnlocked() || !hasSms()) return out.toString();
-            Cursor c = null;
-            try {
-                c = getContentResolver().query(Uri.parse("content://sms/inbox"),
-                        new String[]{"_id", "address", "body", "date"},
-                        "date > ?", new String[]{sinceMs}, "date DESC");
-                if (c != null) {
-                    int n = 0;
-                    while (c.moveToNext() && n < 300) {
-                        JSONObject o = new JSONObject();
-                        o.put("id", c.getString(0));
-                        o.put("address", c.getString(1));
-                        o.put("body", c.getString(2));
-                        o.put("date", c.getLong(3));
-                        out.put(o);
-                        n++;
-                    }
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (c != null) c.close();
-            }
-            return out.toString();
+        /** Returns text shared into the app since the last call, then forgets it. */
+        @JavascriptInterface public String takeShared() {
+            if (!vault.isUnlocked()) return "";
+            String t = sharedText;
+            sharedText = null;
+            return t == null ? "" : t;
         }
 
         @JavascriptInterface public String exportEnc(String password, String json) {

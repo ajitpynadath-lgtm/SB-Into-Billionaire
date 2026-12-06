@@ -19,7 +19,7 @@ A private, offline Android app for one person (SB) to plan personal money: incom
 | Encrypted storage | `Vault.java`: AES-256-GCM, with the key generated inside Android Keystore |
 | PIN | PBKDF2-HMAC-SHA256, random salt, hash only. 5 wrong tries leads to a 30 s lockout, which doubles on each further try |
 | Reminders | `Reminders.java` + `ReminderReceiver.java`: AlarmManager, with the lock screen showing only "You have a payment coming up" |
-| SMS | `READ_SMS` read in `MainActivity.readSms`, parsed locally in JS |
+| SMS | No SMS permission. SB shares a bank SMS from Messages into the app (Android share), or pastes several; parsed locally in JS |
 | Network | **None.** The manifest has no INTERNET permission. |
 | Backup | Android backup disabled. Optional password-encrypted backup text (`SB1:` format, PBKDF2 + AES-GCM). |
 
@@ -38,8 +38,8 @@ Money values are stored as whole fils (integers).
 | Cards and loans: add anytime, bank EMI or calculated EMI, flat or reducing, payoff date, record payment | Done |
 | Properties: joint total vs your share, extension requested/approved/denied/unknown, contract vs expected handover | Done |
 | Forecast 90 days / 12 / 24 months; on-time, 12- and 24-month delay; rent none/low/base/high; cash vs mortgage | Done |
-| SMS import with opt-in, OTP and promo skip, duplicates and suspicious messages sent to review, undo, audit log | Done (rule-based, see limits) |
-| Paste-SMS fallback when permission is unavailable | Done |
+| SMS capture: share-to-app and paste, OTP and promo skip, duplicates and suspicious messages sent to review, undo, audit log | Done (rule-based, see limits) |
+| Automatic SMS reading | Removed in v0.1.1: Google Play Protect blocks sideloaded apps that request READ_SMS ("App blocked to protect your device") |
 | Local reminders before due dates and for low cash | Done (re-scheduled each time the app saves) |
 | Snooze from the notification itself | Not yet |
 | Reminders survive phone restart without opening the app | Not yet: opening the app re-schedules them |
@@ -49,7 +49,6 @@ Money values are stored as whole fils (integers).
 **Limits to be honest about:**
 - SMS parsing is rule-based and cannot catch every bank format or every fraud. Anything below high confidence goes to review.
 - Android battery savers may delay reminders.
-- Google Play would restrict `READ_SMS`. This build is for sideloading only.
 - The app has **not yet been tested on a real phone.** Run the acceptance tests below.
 
 ## Acceptance tests (run on SB's phone)
@@ -61,7 +60,7 @@ Money values are stored as whole fils (integers).
 5. Add a card with a 4-digit last-4, monthly payment and due day. Add an installment plan with the **bank's EMI**. Add a loan with **Let the app estimate**. The totals show on Cards & Loans and on Home.
 6. On MR, add an installment with total 150,000 and share 75,000. Home and the forecast count only 75,000.
 7. Set extension to "Denied": the warning says not to count on an extension. Change the handover delay to 12 or 24 months: the installment stays on its contract date.
-8. Money → Import SMS → Allow. Bank purchases are added or queued, OTPs are skipped, a duplicate goes to review. Undo an auto-added item.
+8. In Messages, press and hold a bank SMS → Share → SB → enter PIN. A clear purchase is added; an OTP is skipped; sharing the same SMS twice is skipped. Undo an auto-added item.
 9. Settings → Notifications → Allow. Add a card due in 3 days: a reminder appears at 9:00 the day it is due (check Android's battery settings if not).
 10. Coins fall on Home. The speaker button mutes the click. Settings turns the coins off.
 11. Settings → Encrypted backup: create, then restore with the same password. A wrong password is refused.
